@@ -16,10 +16,10 @@ def seed_initial_data(db: Session):
     default_pw = get_password_hash("123456")
 
     director = User(
-        full_name="Alisher Karimov (Direktor)",
+        full_name="Xabibullayev Zikirillo (Direktor)",
         username="director",
         hashed_password=default_pw,
-        phone="+998901234501",
+        phone="+998957371006",
         role=UserRole.DIRECTOR
     )
     admin = User(
