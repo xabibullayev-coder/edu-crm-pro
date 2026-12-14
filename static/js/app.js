@@ -8,6 +8,7 @@ if (!token || !role) {
 
 let currentSection = "";
 let leadChartInstance = null;
+const AI_CHAT_STORAGE_KEY = "educrm_ai_chat_history";
 
 // API Helper
 async function apiFetch(url, options = {}) {
@@ -35,6 +36,7 @@ function logout() {
     localStorage.removeItem("crm_token");
     localStorage.removeItem("crm_role");
     localStorage.removeItem("crm_name");
+    sessionStorage.removeItem(AI_CHAT_STORAGE_KEY);
     window.location.href = "/";
 }
 
@@ -290,14 +292,26 @@ async function renderLeads(container) {
 function showAddLeadModal() {
     openModal(t("add_lead"), `
         <form onsubmit="submitLead(event)" class="space-y-3 text-sm">
-            <input id="leadName" required placeholder="F.I.Sh" class="w-full px-3 py-2 border rounded-xl">
-            <input id="leadPhone" required placeholder="Telefon (+998...)" class="w-full px-3 py-2 border rounded-xl">
-            <input id="leadCourse" placeholder="Qiziqqan kursi (masalan: Python)" class="w-full px-3 py-2 border rounded-xl">
-            <select id="leadSource" class="w-full px-3 py-2 border rounded-xl">
-                <option value="Instagram">Instagram</option>
-                <option value="Telegram">Telegram</option>
-                <option value="Tavsiya">Tavsiya</option>
-            </select>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">To'liq ism-familiya (F.I.Sh)</label>
+                <input id="leadName" required placeholder="Masalan: Jasur Karimov" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Telefon raqami</label>
+                <input id="leadPhone" required placeholder="+998901234567" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Qiziqqan kursi</label>
+                <input id="leadCourse" placeholder="Masalan: Python Backend" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Qayerdan keldi (Manba)</label>
+                <select id="leadSource" class="w-full px-3 py-2 border rounded-xl">
+                    <option value="Instagram">Instagram</option>
+                    <option value="Telegram">Telegram</option>
+                    <option value="Tavsiya">Tavsiya</option>
+                </select>
+            </div>
             <button type="submit" class="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-xl">Saqlash</button>
         </form>
     `);
@@ -372,13 +386,32 @@ async function renderUsers(container, targetRole) {
 function showAddUserModal(targetRole) {
     openModal(targetRole === "student" ? t("add_student") : t("add_teacher"), `
         <form onsubmit="submitUser(event, '${targetRole}')" class="space-y-3 text-sm">
-            <input id="uFullName" required placeholder="To'liq ism-familiya" class="w-full px-3 py-2 border rounded-xl">
-            <input id="uUsername" required placeholder="Login (username)" class="w-full px-3 py-2 border rounded-xl">
-            <input id="uPassword" required type="password" placeholder="Parol" class="w-full px-3 py-2 border rounded-xl">
-            <input id="uPhone" placeholder="Telefon (+998...)" class="w-full px-3 py-2 border rounded-xl">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">To'liq ism-familiya</label>
+                <input id="uFullName" required placeholder="Masalan: Alisher Valiyev" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Login (tizimga kirish uchun username)</label>
+                <input id="uUsername" required placeholder="Masalan: alisher_uz" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Parol</label>
+                <input id="uPassword" required type="password" placeholder="Kamida 6 ta belgi" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Telefon raqami</label>
+                <input id="uPhone" placeholder="+998901234567" class="w-full px-3 py-2 border rounded-xl">
+            </div>
             ${targetRole === 'student'
-                ? `<input id="uTgId" placeholder="Ota-ona Telegram Chat ID (ixtiyoriy)" class="w-full px-3 py-2 border rounded-xl">`
-                : `<input id="uPercent" type="number" value="40" placeholder="Oylik foizi (%)" class="w-full px-3 py-2 border rounded-xl">`
+                ? `<div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Ota-ona Telegram Chat ID (ixtiyoriy)</label>
+                    <input id="uTgId" placeholder="Masalan: 123456789" class="w-full px-3 py-2 border rounded-xl">
+                   </div>`
+                : `<div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Oylik maosh ulushi (%)</label>
+                    <input id="uPercent" type="number" min="1" max="100" value="40" placeholder="Masalan: 40" class="w-full px-3 py-2 border rounded-xl">
+                    <p class="text-[11px] text-slate-400 mt-1">Guruh to'lovlaridan o'qituvchiga beriladigan foiz ulushi</p>
+                   </div>`
             }
             <button type="submit" class="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-xl">Yaratish</button>
         </form>
@@ -447,9 +480,18 @@ async function renderGroupsAndCourses(container) {
 function showAddCourseModal() {
     openModal(t("add_course"), `
         <form onsubmit="submitCourse(event)" class="space-y-3 text-sm">
-            <input id="cName" required placeholder="Kurs nomi (masalan: Frontend React)" class="w-full px-3 py-2 border rounded-xl">
-            <input id="cFee" required type="number" placeholder="Oylik to'lov (so'mda)" class="w-full px-3 py-2 border rounded-xl">
-            <input id="cDur" required type="number" value="4" placeholder="Davomiyligi (oy)" class="w-full px-3 py-2 border rounded-xl">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Kurs nomi</label>
+                <input id="cName" required placeholder="Masalan: Frontend React" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Oylik to'lov summasi (so'mda)</label>
+                <input id="cFee" required type="number" placeholder="Masalan: 500000" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Kurs davomiyligi (oy)</label>
+                <input id="cDur" required type="number" value="4" placeholder="Masalan: 4" class="w-full px-3 py-2 border rounded-xl">
+            </div>
             <button type="submit" class="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-xl">Saqlash</button>
         </form>
     `);
@@ -476,18 +518,36 @@ async function showAddGroupModal() {
     ]);
     openModal(t("add_group"), `
         <form onsubmit="submitGroup(event)" class="space-y-3 text-sm">
-            <input id="gName" required placeholder="Guruh nomi (masalan: Py-202)" class="w-full px-3 py-2 border rounded-xl">
-            <select id="gCourse" class="w-full px-3 py-2 border rounded-xl">
-                ${courses.map(c => `<option value="${c.id}">${c.name}</option>`).join("")}
-            </select>
-            <select id="gTeacher" class="w-full px-3 py-2 border rounded-xl">
-                ${teachers.map(t => `<option value="${t.id}">${t.full_name}</option>`).join("")}
-            </select>
-            <select id="gRoom" class="w-full px-3 py-2 border rounded-xl">
-                ${rooms.map(r => `<option value="${r.id}">${r.name}</option>`).join("")}
-            </select>
-            <input id="gDays" required value="Du-Chor-Jum" placeholder="Kunlar" class="w-full px-3 py-2 border rounded-xl">
-            <input id="gTime" required value="15:00 - 17:00" placeholder="Vaqt" class="w-full px-3 py-2 border rounded-xl">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Guruh nomi</label>
+                <input id="gName" required placeholder="Masalan: Py-202" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Yo'nalish (Kurs)</label>
+                <select id="gCourse" class="w-full px-3 py-2 border rounded-xl">
+                    ${courses.map(c => `<option value="${c.id}">${c.name}</option>`).join("")}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">O'qituvchi</label>
+                <select id="gTeacher" class="w-full px-3 py-2 border rounded-xl">
+                    ${teachers.map(t => `<option value="${t.id}">${t.full_name}</option>`).join("")}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Xona</label>
+                <select id="gRoom" class="w-full px-3 py-2 border rounded-xl">
+                    ${rooms.map(r => `<option value="${r.id}">${r.name}</option>`).join("")}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Dars kunlari</label>
+                <input id="gDays" required value="Du-Chor-Jum" placeholder="Du-Chor-Jum" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Dars vaqti</label>
+                <input id="gTime" required value="15:00 - 17:00" placeholder="15:00 - 17:00" class="w-full px-3 py-2 border rounded-xl">
+            </div>
             <button type="submit" class="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-xl">Guruh ochish</button>
         </form>
     `);
@@ -516,12 +576,18 @@ async function showEnrollModal() {
     ]);
     openModal(t("enroll_student"), `
         <form onsubmit="submitEnroll(event)" class="space-y-3 text-sm">
-            <select id="enStudent" class="w-full px-3 py-2 border rounded-xl">
-                ${students.map(s => `<option value="${s.id}">${s.full_name}</option>`).join("")}
-            </select>
-            <select id="enGroup" class="w-full px-3 py-2 border rounded-xl">
-                ${groups.map(g => `<option value="${g.id}">${g.name} (${g.course_name})</option>`).join("")}
-            </select>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">O'quvchini tanlang</label>
+                <select id="enStudent" class="w-full px-3 py-2 border rounded-xl">
+                    ${students.map(s => `<option value="${s.id}">${s.full_name}</option>`).join("")}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Guruhni tanlang</label>
+                <select id="enGroup" class="w-full px-3 py-2 border rounded-xl">
+                    ${groups.map(g => `<option value="${g.id}">${g.name} (${g.course_name})</option>`).join("")}
+                </select>
+            </div>
             <button type="submit" class="w-full py-2.5 bg-emerald-600 text-white font-semibold rounded-xl">Guruhga qo'shish</button>
         </form>
     `);
@@ -583,16 +649,28 @@ async function showPaymentModal() {
     const students = await apiFetch("/api/admin/users?role=student");
     openModal(t("add_payment"), `
         <form onsubmit="submitPayment(event)" class="space-y-3 text-sm">
-            <select id="payStudent" class="w-full px-3 py-2 border rounded-xl">
-                ${students.map(s => `<option value="${s.id}">${s.full_name} (Balans: ${formatMoney(s.balance)})</option>`).join("")}
-            </select>
-            <input id="payAmount" required type="number" placeholder="Summa (so'mda)" class="w-full px-3 py-2 border rounded-xl">
-            <select id="payMethod" class="w-full px-3 py-2 border rounded-xl">
-                <option value="cash">Naqd</option>
-                <option value="card">Plastik karta</option>
-                <option value="transfer">Bank o'tkazma</option>
-            </select>
-            <input id="payNote" placeholder="Izoh (masalan: Yanvar oyi uchun)" class="w-full px-3 py-2 border rounded-xl">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">O'quvchi</label>
+                <select id="payStudent" class="w-full px-3 py-2 border rounded-xl">
+                    ${students.map(s => `<option value="${s.id}">${s.full_name} (Balans: ${formatMoney(s.balance)})</option>`).join("")}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">To'lov summasi (so'mda)</label>
+                <input id="payAmount" required type="number" placeholder="Masalan: 500000" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">To'lov usuli</label>
+                <select id="payMethod" class="w-full px-3 py-2 border rounded-xl">
+                    <option value="cash">Naqd</option>
+                    <option value="card">Plastik karta</option>
+                    <option value="transfer">Bank o'tkazma</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Izoh</label>
+                <input id="payNote" placeholder="Masalan: Yanvar oyi uchun" class="w-full px-3 py-2 border rounded-xl">
+            </div>
             <button type="submit" class="w-full py-2.5 bg-emerald-600 text-white font-semibold rounded-xl">To'lovni tasdiqlash</button>
         </form>
     `);
@@ -683,9 +761,18 @@ async function renderExpensesAndPayroll(container) {
 function showAddExpenseModal() {
     openModal(t("add_expense"), `
         <form onsubmit="submitExpense(event)" class="space-y-3 text-sm">
-            <input id="exTitle" required placeholder="Xarajat nomi (masalan: Elektr energiya)" class="w-full px-3 py-2 border rounded-xl">
-            <input id="exCat" required value="Kommunal" placeholder="Kategoriya" class="w-full px-3 py-2 border rounded-xl">
-            <input id="exAmount" required type="number" placeholder="Summa (so'mda)" class="w-full px-3 py-2 border rounded-xl">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Xarajat nomi</label>
+                <input id="exTitle" required placeholder="Masalan: Elektr energiya" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Kategoriya</label>
+                <input id="exCat" required value="Kommunal" placeholder="Kategoriya" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Summa (so'mda)</label>
+                <input id="exAmount" required type="number" placeholder="Masalan: 300000" class="w-full px-3 py-2 border rounded-xl">
+            </div>
             <button type="submit" class="w-full py-2.5 bg-red-600 text-white font-semibold rounded-xl">Saqlash</button>
         </form>
     `);
@@ -705,22 +792,32 @@ async function submitExpense(e) {
 }
 
 // ==========================================
-// 7. AI ANALYST CHAT
+// 7. AI ANALYST CHAT (PERSISTENT HISTORY)
 // ==========================================
 function renderAIChat(container) {
+    const savedHistory = sessionStorage.getItem(AI_CHAT_STORAGE_KEY);
+    const initialMessages = savedHistory || `
+        <div class="bg-slate-100 text-slate-800 p-3.5 rounded-2xl rounded-tl-none max-w-[85%]">
+            ${t("ai_welcome")}
+        </div>
+    `;
+
     container.innerHTML = `
         <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-xs border border-slate-200 flex flex-col h-[75vh] fade-in">
-            <div class="p-4 border-b border-slate-100 flex items-center gap-3 bg-indigo-50/50 rounded-t-2xl">
-                <span class="text-2xl">🤖</span>
-                <div>
-                    <h3 class="font-bold text-slate-800">EduCRM Pro — AI Business Analyst</h3>
-                    <p class="text-xs text-slate-500">Gemini 2.5 Flash • Real-time SQL Data Grounded</p>
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-indigo-50/50 rounded-t-2xl">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">🤖</span>
+                    <div>
+                        <h3 class="font-bold text-slate-800">EduCRM Pro — AI Business Analyst</h3>
+                        <p class="text-xs text-slate-500">Gemini 2.5 Flash • Real-time SQL Data Grounded</p>
+                    </div>
                 </div>
+                <button onclick="clearAIChat()" class="px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
+                    🗑️ Tozalash
+                </button>
             </div>
             <div id="aiMessages" class="flex-1 overflow-y-auto p-5 space-y-4 text-sm">
-                <div class="bg-slate-100 text-slate-800 p-3.5 rounded-2xl rounded-tl-none max-w-[85%]">
-                    ${t("ai_welcome")}
-                </div>
+                ${initialMessages}
             </div>
             <form onsubmit="sendAIMessage(event)" class="p-4 border-t border-slate-100 flex gap-2">
                 <input id="aiInput" required data-i18n-placeholder="ai_placeholder" placeholder="${t("ai_placeholder")}"
@@ -731,6 +828,17 @@ function renderAIChat(container) {
             </form>
         </div>
     `;
+
+    const box = document.getElementById("aiMessages");
+    if (box) box.scrollTop = box.scrollHeight;
+}
+
+function clearAIChat() {
+    sessionStorage.removeItem(AI_CHAT_STORAGE_KEY);
+    const container = document.getElementById("mainContent");
+    if (container && currentSection === "ai") {
+        renderAIChat(container);
+    }
 }
 
 async function sendAIMessage(e) {
@@ -743,9 +851,11 @@ async function sendAIMessage(e) {
     box.innerHTML += `<div class="bg-indigo-600 text-white p-3.5 rounded-2xl rounded-tr-none max-w-[80%] ml-auto">${msg}</div>`;
     input.value = "";
     box.scrollTop = box.scrollHeight;
+    sessionStorage.setItem(AI_CHAT_STORAGE_KEY, box.innerHTML);
 
     const loadingId = "ai-load-" + Date.now();
     box.innerHTML += `<div id="${loadingId}" class="bg-slate-100 text-slate-400 p-3.5 rounded-2xl max-w-[60%]">Tahlil qilinmoqda...</div>`;
+    box.scrollTop = box.scrollHeight;
 
     const res = await apiFetch("/api/ai/chat", {
         method: "POST",
@@ -756,6 +866,7 @@ async function sendAIMessage(e) {
     if (res) {
         box.innerHTML += `<div class="bg-slate-100 text-slate-800 p-3.5 rounded-2xl rounded-tl-none max-w-[85%] whitespace-pre-line">${res.reply}</div>`;
         box.scrollTop = box.scrollHeight;
+        sessionStorage.setItem(AI_CHAT_STORAGE_KEY, box.innerHTML);
     }
 }
 

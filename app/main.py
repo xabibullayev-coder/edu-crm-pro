@@ -47,8 +47,14 @@ app.include_router(ai_bot_router.router)
 app.include_router(public_router.router)
 
 
-# Frontend Sahifalar
-@app.get("/")
+# Cron-job uchun yengil ping endpointi (GET va HEAD)
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    return {"status": "ok"}
+
+
+# Frontend Sahifalar (GET va HEAD)
+@app.api_route("/", methods=["GET", "HEAD"])
 def login_page(request: Request):
     return templates.TemplateResponse(request=request, name="login.html")
 
