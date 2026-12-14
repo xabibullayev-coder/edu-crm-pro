@@ -8,6 +8,7 @@ passlib[bcrypt]
 bcrypt==4.0.1
 python-multipart
 jinja2
-httpx
 google-genai
+httpx
 python-dotenv
+psycopg2-binary
