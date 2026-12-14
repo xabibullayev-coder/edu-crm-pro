@@ -12,3 +12,4 @@ google-genai
 httpx
 python-dotenv
 psycopg2-binary
+openpyxl

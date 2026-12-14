@@ -1,9 +1,13 @@
+import io
 import uuid
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
 
 from app.database import get_db
 from app.models import (
@@ -42,7 +46,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user: User = Depe
         for d in debtors
     ]
 
-    # O'qituvchilar oylik hisob-kitobi (guruhlaridagi o'quvchilarning kurs to'lovi * foiz)
+    # O'qituvchilar oylik hisob-kitobi
     teachers = db.query(User).filter(User.role == UserRole.TEACHER, User.is_active == True).all()
     teacher_salaries = []
     for t in teachers:
@@ -215,7 +219,6 @@ def enroll_student(data: EnrollCreate, db: Session = Depends(get_db), current_us
         raise HTTPException(status_code=404, detail="Guruh yoki o'quvchi topilmadi")
 
     enrollment = Enrollment(student_id=data.student_id, group_id=data.group_id)
-    # O'quvchi balansidan 1 oylik kurs narxini yechamiz
     student.balance -= group.course.monthly_fee
 
     db.add(enrollment)
@@ -261,7 +264,6 @@ async def create_payment(data: PaymentCreate, db: Session = Depends(get_db), cur
     db.add(payment)
     db.commit()
 
-    # Agar ota-ona Telegram ID kiritilgan bo'lsa chek yuboramiz
     if student.telegram_chat_id:
         msg = (
             f"✅ <b>To'lov qabul qilindi!</b>\n"
@@ -287,3 +289,153 @@ def create_expense(data: ExpenseCreate, db: Session = Depends(get_db), current_u
     db.commit()
     db.refresh(exp)
     return exp
+
+
+# --- EXCEL HISOBOTLARNI YUKLAB OLISH (ALOHIDA VA UMUMIY) ---
+def _style_sheet(ws, headers: list):
+    header_fill = PatternFill(start_color="4F46E5", end_color="4F46E5", fill_type="solid")
+    header_font = Font(bold=True, color="FFFFFF")
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 24
+
+
+def _auto_fit_columns(ws):
+    for col in ws.columns:
+        max_len = 0
+        col_letter = col[0].column_letter
+        for cell in col:
+            val = str(cell.value or "")
+            if len(val) > max_len:
+                max_len = len(val)
+        ws.column_dimensions[col_letter].width = min(max_len + 4, 42)
+
+
+@router.get("/export-excel")
+def export_excel_reports(
+    report_type: str = "all",          # all | students | teachers | payments | expenses
+    month: Optional[str] = None,       # YYYY-MM (masalan: 2026-12) yoki bo'sh (barcha davr)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(admin_or_director)
+):
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    def matches_month(dt_val) -> bool:
+        if not month:
+            return True
+        if not dt_val:
+            return False
+        return str(dt_val).startswith(month)
+
+    # 1. O'QUVCHILAR
+    if report_type in ("all", "students"):
+        ws = wb.create_sheet(title="O'quvchilar")
+        _style_sheet(ws, ["ID", "F.I.Sh", "Username", "Telefon", "Ota-ona telefoni", "Guruhlari", "Balans (so'm)", "Holati", "Qo'shilgan sana"])
+        students = db.query(User).filter(User.role == UserRole.STUDENT).order_by(User.id.desc()).all()
+        for s in students:
+            if month and not matches_month(s.created_at):
+                continue
+            groups_str = ", ".join([e.group.name for e in s.enrollments if e.is_active and e.group]) or "Biriktirilmagan"
+            status_str = "Qarzdor" if s.balance < 0 else "Faol"
+            ws.append([
+                s.id,
+                s.full_name,
+                s.username,
+                s.phone or "-",
+                s.parent_phone or "-",
+                groups_str,
+                s.balance,
+                status_str,
+                s.created_at.strftime("%Y-%m-%d") if s.created_at else "-"
+            ])
+        _auto_fit_columns(ws)
+
+    # 2. O'QITUVCHILAR VA OYLIK HISOBOTI
+    if report_type in ("all", "teachers"):
+        ws = wb.create_sheet(title="O'qituvchilar")
+        _style_sheet(ws, ["ID", "F.I.Sh", "Username", "Telefon", "Guruhlari", "Guruh tushumi (so'm)", "Ulush (%)", "Hisoblangan oylik (so'm)"])
+        teachers = db.query(User).filter(User.role == UserRole.TEACHER).order_by(User.id.desc()).all()
+        for t in teachers:
+            active_grps = [g for g in t.teaching_groups if g.is_active]
+            grp_names = ", ".join([g.name for g in active_grps]) or "-"
+            revenue = sum(
+                len([e for e in g.enrollments if e.is_active]) * g.course.monthly_fee
+                for g in active_grps
+            )
+            salary = (revenue * (t.salary_percentage or 40.0)) / 100.0
+            ws.append([
+                t.id,
+                t.full_name,
+                t.username,
+                t.phone or "-",
+                grp_names,
+                revenue,
+                t.salary_percentage,
+                salary
+            ])
+        _auto_fit_columns(ws)
+
+    # 3. TO'LOVLAR (KIRIM)
+    if report_type in ("all", "payments"):
+        ws = wb.create_sheet(title="To'lovlar")
+        _style_sheet(ws, ["Kvitansiya", "O'quvchi", "Guruh", "Summa (so'm)", "To'lov usuli", "Sana", "Izoh"])
+        payments = db.query(Payment).order_by(Payment.payment_date.desc()).all()
+        total_pay = 0.0
+        for p in payments:
+            if not matches_month(p.payment_date):
+                continue
+            total_pay += p.amount
+            ws.append([
+                p.receipt_number,
+                p.student.full_name if p.student else "-",
+                p.group.name if p.group else "-",
+                p.amount,
+                p.payment_method.value,
+                p.payment_date.strftime("%Y-%m-%d %H:%M") if p.payment_date else "-",
+                p.note or "-"
+            ])
+        ws.append(["", "", "JAMI KIRIM:", total_pay, "", "", ""])
+        ws.cell(row=ws.max_row, column=3).font = Font(bold=True)
+        ws.cell(row=ws.max_row, column=4).font = Font(bold=True)
+        _auto_fit_columns(ws)
+
+    # 4. XARAJATLAR (CHIQIM)
+    if report_type in ("all", "expenses"):
+        ws = wb.create_sheet(title="Xarajatlar")
+        _style_sheet(ws, ["ID", "Xarajat nomi", "Kategoriya", "Summa (so'm)", "Sana", "Izoh"])
+        expenses = db.query(Expense).order_by(Expense.expense_date.desc()).all()
+        total_exp = 0.0
+        for ex in expenses:
+            if not matches_month(ex.expense_date):
+                continue
+            total_exp += ex.amount
+            ws.append([
+                ex.id,
+                ex.title,
+                ex.category,
+                ex.amount,
+                str(ex.expense_date) if ex.expense_date else "-",
+                ex.note or "-"
+            ])
+        ws.append(["", "", "JAMI XARAJAT:", total_exp, "", ""])
+        ws.cell(row=ws.max_row, column=3).font = Font(bold=True)
+        ws.cell(row=ws.max_row, column=4).font = Font(bold=True)
+        _auto_fit_columns(ws)
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    period_label = month if month else "barcha_davr"
+    filename = f"EduCRM_{report_type}_{period_label}.xlsx"
+
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )

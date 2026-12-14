@@ -147,6 +147,16 @@ async function renderAdminDashboard(container) {
     if (!data) return;
 
     container.innerHTML = `
+        <div class="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-2xl shadow-xs border border-slate-200 fade-in">
+            <div>
+                <h2 class="font-bold text-slate-800 text-sm">📊 Oylik va umumiy Excel hisobotlar</h2>
+                <p class="text-xs text-slate-500">O'quvchilar, o'qituvchilar, to'lovlar va xarajatlarni alohida yoki bitta faylda yuklab oling</p>
+            </div>
+            <button onclick="showExcelExportModal('all')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-xs flex items-center gap-2 transition">
+                <span>📥</span> <span>Excel hisobot yuklash</span>
+            </button>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 fade-in">
             <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200">
                 <p class="text-xs font-semibold text-slate-400 uppercase">${t("stat_students")}</p>
@@ -349,9 +359,13 @@ async function renderUsers(container, targetRole) {
     if (!users) return;
 
     const btnText = targetRole === "student" ? t("add_student") : t("add_teacher");
+    const excelType = targetRole === "student" ? "students" : "teachers";
 
     container.innerHTML = `
-        <div class="flex justify-end">
+        <div class="flex flex-wrap gap-2 justify-end">
+            <button onclick="downloadExcelReport('${excelType}', '')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl">
+                📥 Excel yuklash
+            </button>
             <button onclick="showAddUserModal('${targetRole}')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl">
                 ${btnText}
             </button>
@@ -613,7 +627,10 @@ async function renderPayments(container) {
     if (!payments) return;
 
     container.innerHTML = `
-        <div class="flex justify-end">
+        <div class="flex flex-wrap gap-2 justify-end">
+            <button onclick="showExcelExportModal('payments')" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold rounded-xl">
+                📥 To'lovlar Excel
+            </button>
             <button onclick="showPaymentModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl">
                 ${t("add_payment")}
             </button>
@@ -708,7 +725,10 @@ async function renderExpensesAndPayroll(container) {
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 fade-in">
             <!-- Teacher Payroll -->
             <div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200">
-                <h3 class="font-bold text-slate-800 mb-4">👨‍🏫 O'qituvchilar oylik hisoboti</h3>
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-slate-800">👨‍🏫 O'qituvchilar oylik hisoboti</h3>
+                    <button onclick="downloadExcelReport('teachers', '')" class="px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg">📥 Excel</button>
+                </div>
                 <table class="w-full text-sm text-left">
                     <thead class="text-xs text-slate-400 uppercase bg-slate-50">
                         <tr>
@@ -733,7 +753,10 @@ async function renderExpensesAndPayroll(container) {
             <div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200">
                 <div class="flex justify-between items-center mb-4">
                     <h3 class="font-bold text-slate-800">📉 Markaz xarajatlari</h3>
-                    <button onclick="showAddExpenseModal()" class="px-3 py-1.5 bg-red-600 text-white text-xs font-semibold rounded-lg">${t("add_expense")}</button>
+                    <div class="flex gap-2">
+                        <button onclick="showExcelExportModal('expenses')" class="px-3 py-1.5 bg-slate-800 text-white text-xs font-semibold rounded-lg">📥 Excel</button>
+                        <button onclick="showAddExpenseModal()" class="px-3 py-1.5 bg-red-600 text-white text-xs font-semibold rounded-lg">${t("add_expense")}</button>
+                    </div>
                 </div>
                 <table class="w-full text-sm text-left">
                     <thead class="text-xs text-slate-400 uppercase bg-slate-50">
@@ -1039,6 +1062,67 @@ async function renderStudentCabinet(container) {
             </div>
         </div>
     `;
+}
+
+// ==========================================
+// 10. EXCEL HISOBOTLARNI YUKLAB OLISH
+// ==========================================
+function showExcelExportModal(defaultType = "all") {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    openModal("📥 Excel hisobot yuklab olish", `
+        <form onsubmit="handleExcelExport(event)" class="space-y-4 text-sm">
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Qaysi hisobot kerak?</label>
+                <select id="excelReportType" class="w-full px-3 py-2 border rounded-xl">
+                    <option value="all" ${defaultType === 'all' ? 'selected' : ''}>📦 Hammasini bitta Excel faylda (4 ta sahifali)</option>
+                    <option value="students" ${defaultType === 'students' ? 'selected' : ''}>🎓 Faqat O'quvchilar (balans va guruhlari)</option>
+                    <option value="teachers" ${defaultType === 'teachers' ? 'selected' : ''}>👨‍🏫 Faqat O'qituvchilar (oylik hisoboti)</option>
+                    <option value="payments" ${defaultType === 'payments' ? 'selected' : ''}>💳 Faqat To'lovlar (kirim)</option>
+                    <option value="expenses" ${defaultType === 'expenses' ? 'selected' : ''}>📉 Faqat Xarajatlar (chiqim)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Oyni tanlang (barcha davr uchun bo'sh qoldiring)</label>
+                <input id="excelReportMonth" type="month" value="${currentMonth}" class="w-full px-3 py-2 border rounded-xl">
+                <button type="button" onclick="document.getElementById('excelReportMonth').value=''" class="text-xs text-indigo-600 hover:underline mt-1">
+                    Barcha davr (oy tanlamasdan yuklash)
+                </button>
+            </div>
+            <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">
+                ⬇️ Excel (.xlsx) yuklab olish
+            </button>
+        </form>
+    `);
+}
+
+function handleExcelExport(e) {
+    e.preventDefault();
+    const type = document.getElementById("excelReportType").value;
+    const month = document.getElementById("excelReportMonth").value;
+    downloadExcelReport(type, month);
+    closeModal();
+}
+
+async function downloadExcelReport(reportType = "all", month = "") {
+    const params = new URLSearchParams({ report_type: reportType });
+    if (month) params.append("month", month);
+
+    const res = await fetch(`/api/admin/export-excel?${params.toString()}`, {
+        headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!res.ok) {
+        alert("Excel fayl yaratishda xatolik yuz berdi!");
+        return;
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `EduCRM_${reportType}_${month || "barcha_davr"}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
 }
 
 // Initial Load
